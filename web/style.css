@@ -221,6 +221,7 @@ input[type=checkbox] { accent-color: var(--green); width: 14px; height: 14px; cu
 .badge.medium { color: #806020; background: #faf3df; border-color: #f2e7c5; }
 .badge.high { color: #934533; background: #fbefea; border-color: #f2ddd4; }
 .badge.unknown { color: #65675e; background: #f0f1ec; border-color: #e5e7dd; }
+.risk-note { display: block; margin-top: 5px; color: #64745c; font-size: 9px; line-height: 1.4; }
 .empty-state { text-align: center; padding: 55px 22px; color: #64745c; font-size: 12px; }
 .empty-state strong { display: block; color: #5e7054; font-size: 14px; margin-bottom: 10px; }
 .empty-state p { line-height: 1.8; max-width: 340px; margin: auto; }

@@ -373,6 +373,8 @@ function renderResults() {
     if (item.shared) sizeCell.append(element('small', 'Hard link · dùng chung'));
     const riskCell = element('td');
     riskCell.append(element('span', riskLabels[item.explanation.risk], `badge ${item.explanation.risk}`));
+    if (item.protectedReason) riskCell.append(element('small', 'Chỉ xem', 'risk-note'));
+    else if (item.explanation.risk === 'unknown') riskCell.append(element('small', 'Cần xác nhận khi xem trước', 'risk-note'));
     row.append(checkCell, nameCell, sizeCell, riskCell);
     return row;
   }));
