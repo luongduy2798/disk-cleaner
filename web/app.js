@@ -4,7 +4,9 @@ const titles = {
   suggestions: ['Dọn có hiểu biết.', 'Các vị trí đã nhận diện. Gợi ý không có nghĩa là không có rủi ro.'],
   folders: ['Dung lượng nằm ở đâu?', 'Duyệt từng nhánh. Quét riêng thư mục cần đo, không phải đợi cả ổ đĩa.'],
   files: ['Những file chiếm chỗ.', 'Các file từ khoảng 100 MB trở lên. Xem công dụng trước khi quyết định.'],
+  processes: ['Máy đang chạy những gì?', 'Ứng dụng và dịch vụ nền đang dùng RAM, CPU. Thoát cái không cần để máy nhẹ hơn và swap bớt chiếm ổ.'],
 };
+const browsing = () => ['suggestions', 'folders', 'files'].includes(view);
 const riskLabels = { low: 'An toàn', medium: 'Nên xem lại', high: 'Quan trọng', unknown: 'Chưa rõ' };
 const riskReasons = { high: 'Có thể chứa dữ liệu quan trọng hoặc khó lấy lại.', unknown: 'Công cụ chưa nhận ra mục này; hãy chắc bạn biết nó là gì.' };
 const confidenceLabels = { high: 'Cao · dựa trên vị trí đã nhận diện', medium: 'Vừa · cần kiểm tra thêm', low: 'Thấp · chưa đủ bằng chứng' };
@@ -267,7 +269,9 @@ function setView(nextView) {
   $('page-title').textContent = titles[view][0];
   $('page-description').textContent = titles[view][1];
   $('overview-panel').hidden = view !== 'overview';
-  $('browser-panel').hidden = view === 'overview';
+  $('browser-panel').hidden = !browsing();
+  $('processes-panel').hidden = view !== 'processes';
+  document.querySelector('.scan-card').hidden = view === 'processes';
   document.querySelectorAll('.nav-button').forEach((node) => {
     const active = node.dataset.view === view;
     node.classList.toggle('active', active);
@@ -277,11 +281,12 @@ function setView(nextView) {
   $('scan-directory').hidden = view !== 'folders';
   $('folder-tree').hidden = view !== 'folders';
   queryRequest += 1;
-  if (view !== 'overview') { refreshResults(); if (view === 'folders') renderTree(); }
+  if (browsing()) { refreshResults(); if (view === 'folders') renderTree(); }
+  if (view === 'processes') refreshProcesses();
 }
 
 function scheduleResults() {
-  if (view === 'overview' || !rootId || resultTimer) return;
+  if (!browsing() || !rootId || resultTimer) return;
   resultTimer = setTimeout(() => {
     resultTimer = null;
     if ($('results-body').contains(document.activeElement)) { resultsDeferred = true; return; }
@@ -291,12 +296,12 @@ function scheduleResults() {
 }
 
 async function refreshResults() {
-  if (view === 'overview' || !rootId) return;
+  if (!browsing() || !rootId) return;
   const request = queryRequest;
   if (fetchingResults) { resultsPending = true; return; }
   fetchingResults = true;
   lastResultFetch = Date.now();
-  const parameters = new URLSearchParams({ view, rootId, directoryId, q: $('search').value, sort: $('sort').value, page });
+  const parameters = new URLSearchParams({ view, rootId, directoryId, q: $('search').value, sort: $('sort').value, page, risk: $('risk-filter').value });
   $('results-panel').setAttribute('aria-busy', 'true');
   try {
     const value = await api(`/api/items?${parameters}`);
@@ -326,7 +331,8 @@ function navigateDirectory(id) {
 }
 
 function renderResults() {
-  $('result-count').textContent = `${results.total.toLocaleString('vi')} mục${view === 'files' ? ' · dung lượng trên đĩa' : ''}`;
+  $('result-count').textContent = `${results.total.toLocaleString('vi')} mục${$('risk-filter').value ? ` mức “${riskLabels[$('risk-filter').value]}”` : ''}${view === 'files' ? ' · dung lượng trên đĩa' : ''}`;
+  $('select-all-results').hidden = results.total === 0;
   $('directory-error').textContent = results.accessError || '';
   $('directory-error').hidden = !results.accessError;
   $('breadcrumbs').hidden = view !== 'folders';
@@ -543,6 +549,18 @@ $('pick-folder').addEventListener('click', () => action(async () => {
 let searchTimer;
 $('search').addEventListener('input', () => { queryRequest += 1; clearTimeout(searchTimer); searchTimer = setTimeout(() => { page = 1; refreshResults(); }, 180); });
 $('sort').addEventListener('change', () => { queryRequest += 1; page = 1; refreshResults(); });
+$('risk-filter').addEventListener('change', () => { queryRequest += 1; page = 1; refreshResults(); });
+// Chọn mọi mục được phép dọn trong kết quả đang lọc (nhiều trang), tối đa 200 mục cho một lần dọn.
+$('select-all-results').addEventListener('click', () => action(async () => {
+  const limit = 200;
+  for (let next = 1; selected.size < limit; next += 1) {
+    const value = await api(`/api/items?${new URLSearchParams({ view, rootId, directoryId, q: $('search').value, sort: $('sort').value, page: next, risk: $('risk-filter').value })}`);
+    for (const item of value.items) if (!item.protectedReason && selected.size < limit) selected.set(item.id, item);
+    if (next >= value.pages) break;
+  }
+  if (results) renderResults();
+  notify(`Đã chọn ${selected.size} mục${selected.size >= limit ? ' (tối đa 200 mục mỗi lần dọn; dọn xong rồi chọn tiếp)' : ''}. Bấm “Xem trước khi dọn” để kiểm tra.`);
+}));
 $('previous-page').addEventListener('click', () => { queryRequest += 1; page -= 1; refreshResults(); });
 $('next-page').addEventListener('click', () => { queryRequest += 1; page += 1; refreshResults(); });
 $('select-page').addEventListener('change', (event) => {
@@ -613,6 +631,142 @@ $('results-body').addEventListener('focusout', () => {
     }
   }, 0);
 });
+
+let processData;
+let serviceData;
+let processTimer;
+let processAction;
+
+function processButton(text, callback, className = 'button compact') {
+  return button(text, callback, className);
+}
+
+function renderMemory(memory) {
+  const gb = (value) => bytes(value, true);
+  const swapRatio = memory.swapTotal ? memory.swapUsed / memory.swapTotal : 0;
+  $('memory-title').textContent = memory.total ? `RAM ${gb(memory.total)} · ${memory.freePercent ?? '—'}% còn trống` : 'Chưa đọc được bộ nhớ';
+  $('swap-meter').replaceChildren();
+  const used = element('span', null, 'storage-segment');
+  used.dataset.storage = swapRatio > 0.6 ? 'trash' : 'applications';
+  used.style.flexGrow = String(memory.swapUsed || 0);
+  const free = element('span', null, 'storage-segment');
+  free.dataset.storage = 'free';
+  free.style.flexGrow = String(Math.max(0, (memory.swapTotal || 0) - (memory.swapUsed || 0)));
+  $('swap-meter').append(used, free);
+  $('swap-meter').setAttribute('aria-label', `Swap đang dùng ${gb(memory.swapUsed)} trên ${gb(memory.swapTotal)}`);
+  $('memory-note').textContent = `Swap đang dùng ${gb(memory.swapUsed || 0)}. Khi RAM không đủ, macOS ghi tạm dữ liệu xuống ổ (swap), làm máy chậm và chiếm dung lượng ổ. Thoát bớt ứng dụng dùng nhiều bộ nhớ; phần swap đã dùng thường chỉ trả lại hết sau khi khởi động lại máy.${swapRatio > 0.6 ? ' Hiện swap đang cao.' : ''}`;
+}
+
+function confirmProcess(title, message, label, run) {
+  processAction = run;
+  $('process-dialog-title').textContent = title;
+  $('process-dialog-message').textContent = message;
+  $('process-confirm').textContent = label;
+  $('process-dialog-error').hidden = true;
+  $('process-dialog').showModal();
+}
+
+function serviceFor(label) {
+  return serviceData?.services.find((service) => service.label === label && !service.protectedReason) || null;
+}
+
+function renderProcesses() {
+  if (!processData) return;
+  renderMemory(processData.memory);
+  $('process-count').textContent = `${processData.processes.length} nhóm · cập nhật ${timestamp(processData.measuredAt)}`;
+  $('process-body').replaceChildren(...processData.processes.slice(0, 150).map((group) => {
+    const row = element('tr');
+    const name = element('td', null, 'file-cell');
+    name.append(element('span', group.kind === 'app' ? 'APP' : 'PROC', 'file-kind'), element('strong', group.name, 'process-name'));
+    const info = element('p', group.detail || group.path, 'file-path');
+    info.title = group.detail || group.path;
+    name.append(info);
+    if (group.count > 1) name.append(element('small', `${group.count} tiến trình`, 'risk-note'));
+    if (group.service) name.append(element('small', `Dịch vụ nền ${group.service}: dừng thì tự bật lại, hãy tắt dịch vụ.`, 'risk-note locked'));
+    const memory = element('td', bytes(group.memory, true), 'size-cell');
+    if (group.memory >= 2e9) { memory.classList.add('heavy'); memory.append(element('small', 'Dùng nhiều')); }
+    const cpu = element('td', `${group.cpu.toLocaleString('vi')}%`, 'size-cell');
+    const actions = element('td');
+    const box = element('div', null, 'process-actions');
+    if (group.protectedReason) actions.append(element('small', group.protectedReason, 'risk-note'));
+    else {
+      const pids = group.pids;
+      if (group.canQuit) box.append(processButton('Thoát', () => confirmProcess(`Thoát ${group.name}?`, 'Ứng dụng được yêu cầu đóng như khi bấm Cmd+Q. Nếu có tài liệu chưa lưu, nó sẽ hỏi bạn trước.', 'Thoát ứng dụng', () => api('/api/processes/quit', { key: group.key, pids }))));
+      const service = group.service && serviceFor(group.service);
+      if (service && service.state !== 'disabled') box.append(processButton('Tắt dịch vụ nền', () => confirmService(service, 'disable'), 'button compact danger'));
+      else box.append(processButton('Dừng', () => confirmProcess(`Dừng ${group.name}?`, `Gửi yêu cầu dừng tới ${group.count} tiến trình. Dữ liệu chưa lưu trong ${group.kind === 'app' ? 'ứng dụng' : 'tiến trình'} này có thể mất.${group.service ? ' Đây là dịch vụ nền nên có thể tự bật lại.' : ''}`, 'Dừng tiến trình', () => api('/api/processes/terminate', { key: group.key, pids })), 'button compact danger'));
+      actions.append(box);
+    }
+    row.append(name, memory, cpu, actions);
+    return row;
+  }));
+}
+
+const stateLabels = { running: ['Đang chạy', 'medium'], loaded: ['Sẵn sàng', 'low'], stopped: ['Không chạy', 'unknown'], disabled: ['Đã tắt', 'unknown'], unknown: ['Hệ thống quản lý', 'unknown'] };
+
+function confirmService(service, mode) {
+  const disable = mode === 'disable';
+  confirmProcess(disable ? `Tắt ${service.label}?` : `Bật lại ${service.label}?`,
+    disable ? 'Dịch vụ dừng ngay và không tự chạy khi đăng nhập nữa. File cấu hình được giữ, có thể bật lại ở đây.' : 'Dịch vụ được phép tự chạy lại và khởi động ngay nếu cấu hình yêu cầu.',
+    disable ? 'Tắt dịch vụ' : 'Bật lại', () => api(`/api/services/${mode}`, { id: service.id }));
+}
+
+function renderServices() {
+  if (!serviceData) return;
+  $('service-body').replaceChildren(...serviceData.services.map((service) => {
+    const row = element('tr');
+    const name = element('td', null, 'file-cell');
+    name.append(element('strong', service.owner ? `${service.owner} · ${service.label}` : service.label, 'process-name'));
+    const program = element('p', service.program, 'file-path');
+    program.title = `${service.program}\n${service.file}`;
+    name.append(program, element('small', service.schedule, 'risk-note'));
+    const [label, tone] = stateLabels[service.state];
+    const state = element('td');
+    state.append(element('span', label, `badge ${tone}`));
+    if (service.pid) state.append(element('small', `PID ${service.pid}`, 'risk-note'));
+    else if (service.lastExit && service.state !== 'disabled') state.append(element('small', `Lần chạy trước lỗi (mã ${service.lastExit})`, 'risk-note locked'));
+    const logs = element('td', service.logs.length ? bytes(service.logs.reduce((sum, log) => sum + log.size, 0), true) : '—', 'size-cell');
+    if (service.logs.length) logs.title = service.logs.map((log) => `${log.path}: ${bytes(log.size, true)}`).join('\n');
+    const actions = element('td');
+    if (service.protectedReason) actions.append(element('small', service.protectedReason, 'risk-note'));
+    else actions.append(service.state === 'disabled'
+      ? processButton('Bật lại', () => confirmService(service, 'enable'))
+      : processButton('Tắt', () => confirmService(service, 'disable'), 'button compact danger'));
+    row.append(name, state, logs, actions);
+    return row;
+  }));
+}
+
+let processRequest = 0;
+async function refreshProcesses() {
+  clearTimeout(processTimer);
+  if (view !== 'processes') return;
+  const request = ++processRequest;
+  try {
+    const [processes, services] = await Promise.all([api(`/api/processes?system=${$('show-system').checked ? 1 : 0}`), api('/api/services')]);
+    if (request !== processRequest) return;
+    processData = processes;
+    serviceData = services;
+    renderProcesses();
+    renderServices();
+  } catch (error) { notify(error.message); }
+  finally {
+    // Tự làm mới khi đang xem tab, trừ lúc hộp thoại xác nhận đang mở.
+    if (view === 'processes' && request === processRequest) processTimer = setTimeout(() => { if (!$('process-dialog').open && document.visibilityState === 'visible') refreshProcesses(); else processTimer = setTimeout(refreshProcesses, 10000); }, 10000);
+  }
+}
+
+$('refresh-processes').addEventListener('click', refreshProcesses);
+$('show-system').addEventListener('change', refreshProcesses);
+$('process-cancel').addEventListener('click', () => $('process-dialog').close());
+$('process-confirm').addEventListener('click', () => action(async () => {
+  try {
+    const { message } = await processAction();
+    $('process-dialog').close();
+    notify(message);
+    setTimeout(refreshProcesses, 1500);
+  } catch (error) { $('process-dialog-error').textContent = error.message; $('process-dialog-error').hidden = false; }
+}));
 
 try {
   renderState(await api('/api/state'));

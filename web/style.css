@@ -356,3 +356,15 @@ code { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; ba
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* Tab Tiến trình */
+.memory-card { background: #fdfefb; border: 1px solid #dce4d5; border-radius: 16px; padding: 24px 28px; margin-bottom: 28px; }
+.memory-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+.memory-actions { display: flex; align-items: center; gap: 14px; }
+.inline-check { display: flex; align-items: center; gap: 7px; font-size: 11px; color: #64745c; cursor: pointer; }
+#processes-panel .results-panel { margin-bottom: 30px; }
+.process-table td { vertical-align: top; }
+.process-name { display: inline-block; font-size: 12px; margin-left: 6px; }
+.process-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.size-cell.heavy { color: #934533; font-weight: 600; }
+.size-cell.heavy small { display: block; font-weight: 500; font-size: 9px; }

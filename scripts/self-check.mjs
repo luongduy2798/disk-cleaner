@@ -4,6 +4,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { DiskCleaner, LARGE_FILE_BYTES, allocatedBytes, classify, inside, normalizeRoots, scanProgress, storageCategory } from '../lib/cleaner.mjs';
 import { startServer } from '../lib/server.mjs';
+import { ProcessManager, appBundleOf, parseMemory, parsePs } from '../lib/processes.mjs';
 
 // Chỉ tạo dữ liệu tạm trong repository. Mọi thao tác Thùng rác và lệnh macOS đều được giả lập.
 const temporary = await fs.mkdtemp(path.join(process.cwd(), '.disk-cleaner-self-check-'));
@@ -11,7 +12,7 @@ let application;
 try {
   const fixture = await fs.realpath(temporary);
   const home = path.join(fixture, 'home');
-  for (const relative of ['.npm/_cacache', '.hidden/deep', 'Downloads', 'linked', 'denied', 'mounted', 'project/node_modules', 'project/.next', 'Library/Application Support/Code/Cache', 'Library/Application Support/Code/CachedData', 'Desktop/workspace/app/node_modules']) {
+  for (const relative of ['.npm/_cacache', '.hidden/deep', 'Downloads', 'linked', 'denied', 'mounted', 'project/node_modules', 'project/.next', 'Library/Application Support/Code/Cache', 'Library/Application Support/Code/CachedData', 'Desktop/workspace/app/node_modules', 'Desktop/workspace/flutter_app/.dart_tool', 'Desktop/workspace/flutter_app/build', 'Desktop/workspace/plain/build', 'Downloads/Tool.app']) {
     await fs.mkdir(path.join(home, relative), { recursive: true });
   }
   await fs.mkdir(path.join(fixture, 'outside'));
@@ -35,6 +36,11 @@ try {
   await fs.writeFile(path.join(home, 'project/node_modules/dependency'), 'dependency');
   await fs.writeFile(path.join(home, 'Desktop/workspace/app/package.json'), '{}');
   await fs.writeFile(path.join(home, 'Desktop/workspace/app/node_modules/dependency'), 'dependency');
+  await fs.writeFile(path.join(home, 'Desktop/workspace/flutter_app/pubspec.yaml'), 'name: flutter_app');
+  await fs.writeFile(path.join(home, 'Desktop/workspace/flutter_app/.dart_tool/package_config.json'), '{}');
+  await fs.writeFile(path.join(home, 'Desktop/workspace/flutter_app/build/app.apk'), 'apk');
+  await fs.writeFile(path.join(home, 'Desktop/workspace/plain/build/output'), 'không phải dự án Flutter');
+  await fs.writeFile(path.join(home, 'Downloads/Tool.app/Info.plist'), 'app');
   await fs.symlink(path.join(fixture, 'outside'), path.join(home, 'outside-link'));
   const sparsePath = path.join(home, 'sparse.bin');
   const sparse = await fs.open(sparsePath, 'w');
@@ -62,6 +68,12 @@ try {
   assert.equal(classify(path.join(home, 'Library/Application Support/Example/icon.png'), home).category, 'application', 'Ảnh trong dữ liệu ứng dụng không bị coi là ảnh cá nhân.');
   assert.equal(classify(path.join(home, '.someTool/config'), home).risk, 'high');
   assert.equal(classify('/Applications/Example.app', home).risk, 'medium');
+  assert.equal(classify(path.join(home, 'Library/Caches/puccinialin'), home).candidate, true);
+  const flutterRoots = new Map([[path.join(home, 'app'), new Set(['pubspec.yaml'])]]);
+  assert.equal(classify(path.join(home, 'app/.dart_tool'), home, flutterRoots).candidate, true);
+  assert.equal(classify(path.join(home, 'app/build'), home, flutterRoots).candidate, true);
+  assert.equal(classify(path.join(home, 'app/node_modules'), home, flutterRoots).candidate, false, 'node_modules cần package.json, không dựa vào pubspec.yaml.');
+  assert.equal(classify(path.join(home, 'other/build'), home, flutterRoots).candidate, false);
   assert.equal(classify('/Applications/Example.app/Contents/MacOS/Example', home).risk, 'high');
   assert.equal(classify(path.join(home, 'Library/Application Support/Code/Cache'), home).candidate, true);
   assert.equal(classify(path.join(home, 'Library/Application Support/Code/User/History'), home).candidate, false, 'Lịch sử chỉnh sửa không phải cache.');
@@ -148,8 +160,16 @@ try {
   assert.ok(largeFiles.items.some((item) => item.path === largePath));
   assert.equal(largeFiles.items.some((item) => item.path === sparsePath), false);
   const suggestions = await cleaner.list({ view: 'suggestions' });
+  const safeOnly = await cleaner.list({ view: 'suggestions', risk: 'low' });
+  assert.ok(safeOnly.items.length > 0 && safeOnly.items.every((item) => item.explanation.risk === 'low'), 'Lọc theo mức An toàn.');
+  assert.ok(safeOnly.total < suggestions.total);
+  await assert.rejects(cleaner.list({ view: 'suggestions', risk: 'bogus' }), /Mức rủi ro/);
   assert.ok(suggestions.items.some((item) => item.path === path.join(home, '.npm/_cacache')));
   assert.ok(suggestions.items.some((item) => item.path === path.join(home, 'project/node_modules')));
+  for (const relative of ['Desktop/workspace/flutter_app/.dart_tool', 'Desktop/workspace/flutter_app/build', 'Downloads/Tool.app']) {
+    assert.ok(suggestions.items.some((item) => item.path === path.join(home, relative)), `Gợi ý ${relative}.`);
+  }
+  assert.equal(suggestions.items.some((item) => item.path === path.join(home, 'Desktop/workspace/plain/build')), false, 'Thư mục build không thuộc dự án Flutter không được gợi ý.');
   const diagnostics = { errors: 0, permissionErrors: 0, skipped: 0, issues: [] };
   for (let index = 0; index < 25; index += 1) cleaner.recordIssue(diagnostics, path.join(home, `skipped-${index}`), 'Filesystem khác.', false);
   for (let index = 0; index < 25; index += 1) cleaner.recordIssue(diagnostics, path.join(home, `changed-${index}`), 'Không còn tồn tại.', { code: 'ENOENT' });
@@ -366,7 +386,70 @@ try {
   assert.equal(invalidHostStatus, 403);
   assert.equal((await fetch(`${origin}/api/scans`, { method: 'POST', headers: { Cookie: cookie, Origin: 'http://attacker.example', 'Content-Type': 'application/json', 'X-Disk-Cleaner': '1' }, body: '{}' })).status, 403);
   assert.equal((await fetch(`${origin}/api/scans`, { method: 'POST', headers: { Cookie: cookie, Origin: origin, 'Content-Type': 'application/json', 'X-Disk-Cleaner': '1' }, body: '{invalid' })).status, 400);
-  console.log('Self-check hoàn tất: quét, metadata, huỷ, phân loại, bảo vệ dữ liệu, Thùng rác giả lập và HTTP local.');
+  // Tiến trình: chỉ dùng lệnh giả lập, không dừng tiến trình thật.
+  assert.equal(parseMemory('9484M'), 9484 * 1024 ** 2);
+  assert.equal(parseMemory('1.5G+'), Math.round(1.5 * 1024 ** 3));
+  assert.equal(appBundleOf('/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)'), '/Applications/Visual Studio Code.app');
+  const started = 'Mon Dec  7 13:42:29 2026';
+  const psFixture = [
+    `    1     0     0  17056   0.0 ${started}     /sbin/launchd`,
+    `  100     1   501   1000   0.0 ${started}     /Applications/Terminal.app/Contents/MacOS/Terminal`,
+    `  200   100   501   1000   0.0 ${started}     /bin/zsh`,
+    `  300   200   501   1000   1.0 ${started}     /opt/homebrew/bin/node`,
+    `  400     1   501  12000   0.5 ${started}     /opt/homebrew/bin/python3.10`,
+    `  500     1   501   8000   2.0 ${started}     /Applications/Editor.app/Contents/MacOS/Editor`,
+    `  501   500   501   4000   1.0 ${started}     /Applications/Editor.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper`,
+    `  600     1     0   3000   0.0 ${started}     /usr/libexec/logd`,
+  ].join('\n');
+  assert.equal(parsePs(psFixture).length, 8);
+  let alive = new Set([400, 500, 501]);
+  const killed = [];
+  const commands = [];
+  const fakeCommand = async (file, args) => {
+    commands.push([file, ...args]);
+    if (file === '/bin/ps' && args.includes('pid=,args=')) return '  400 /opt/homebrew/bin/python3.10 -m runner.agent.main\n';
+    if (file === '/bin/ps') return psFixture;
+    if (file === '/usr/bin/top') return 'PID MEM\n400 9484M\n500 300M\n501 100M\n';
+    if (file === '/usr/sbin/sysctl') return args.includes('hw.memsize') ? '17179869184' : 'total = 13312.00M  used = 11805.38M  free = 1506.62M  (encrypted)';
+    if (file === '/usr/bin/memory_pressure') return 'System-wide memory free percentage: 43%';
+    if (file === '/bin/launchctl' && args[0] === 'list') return 'PID\tStatus\tLabel\n400\t0\tcom.example.runner\n-\t0\tcom.example.idle\n500\t0\tapplication.com.example.editor.1\n';
+    if (file === '/bin/launchctl' && args[0] === 'print-disabled') return '\tdisabled services = {\n\t\t"com.example.idle" => disabled\n\t}';
+    if (file === '/usr/bin/plutil' && args[0] === '-convert') return JSON.stringify({ Label: path.basename(args.at(-1), '.plist'), ProgramArguments: ['/bin/bash', 'start.sh'], RunAtLoad: true, KeepAlive: true });
+    if (file === '/usr/bin/plutil' && args[0] === '-extract') return 'com.example.editor';
+    return '';
+  };
+  await fs.mkdir(path.join(home, 'Library/LaunchAgents'), { recursive: true });
+  for (const label of ['com.example.runner', 'com.example.idle']) await fs.writeFile(path.join(home, `Library/LaunchAgents/${label}.plist`), '<plist/>');
+  const manager = new ProcessManager({ home, uid: 501, selfPid: 300, command: fakeCommand, kill: (pid, signal) => { if (!alive.has(pid)) throw Object.assign(new Error(), { code: 'ESRCH' }); killed.push([pid, signal]); } });
+  const listed = await manager.listProcesses();
+  assert.equal(listed.memory.freePercent, 43);
+  assert.equal(listed.processes[0].memory, 9484 * 1024 ** 2, 'Dùng bộ nhớ thực từ top, không chỉ RSS.');
+  assert.equal(listed.processes[0].service, 'com.example.runner');
+  assert.match(listed.processes[0].detail, /runner\.agent\.main/);
+  assert.equal(listed.processes.some((group) => group.path === '/usr/libexec/logd'), false, 'Ẩn tiến trình hệ thống khi chưa bật.');
+  const editor = listed.processes.find((group) => group.name === 'Editor');
+  assert.equal(editor.count, 2, 'Gộp tiến trình con vào ứng dụng.');
+  assert.equal(editor.service, null, 'Nhãn application.* không phải dịch vụ nền.');
+  assert.ok(listed.processes.find((group) => group.name === 'Terminal').protectedReason, 'Không cho dừng ứng dụng đang chạy công cụ.');
+  assert.ok(listed.processes.find((group) => group.name === 'node').protectedReason);
+  const withSystem = await manager.listProcesses({ includeSystem: true });
+  assert.match(withSystem.processes.find((group) => group.path === '/usr/libexec/logd').protectedReason, /hệ thống|macOS/);
+  await assert.rejects(manager.terminate('/usr/libexec/logd', [{ pid: 600, started: started.replace(/\s+/g, ' ') }]), /hệ thống|macOS/);
+  await assert.rejects(manager.terminate(editor.key, [{ pid: 500, started: 'Tue Jan  1 00:00:00 2030' }]), /đã thoát hoặc thay đổi/, 'PID tái sử dụng không bị dừng.');
+  await assert.rejects(manager.terminate(editor.key, [{ pid: 1, started: started }]), /không hợp lệ/);
+  await manager.terminate(editor.key, editor.pids);
+  assert.deepEqual(killed, [[500, 'SIGTERM'], [501, 'SIGTERM']]);
+  await manager.quitApp(editor.key, editor.pids);
+  assert.ok(commands.some(([file, ...args]) => file === '/usr/bin/osascript' && args.includes('com.example.editor')), 'Thoát ứng dụng qua AppleEvent, truyền bundle id bằng argv.');
+  const { services } = await manager.listServices();
+  const runner = services.find((service) => service.label === 'com.example.runner');
+  assert.equal(runner.state, 'running');
+  assert.match(runner.schedule, /Tự bật lại/);
+  assert.equal(services.find((service) => service.label === 'com.example.idle').state, 'disabled');
+  await manager.disableService(runner.id);
+  assert.ok(commands.some(([file, ...args]) => file === '/bin/launchctl' && args[0] === 'disable' && args[1] === 'gui/501/com.example.runner'));
+  await assert.rejects(manager.disableService('system:com.example.other'), /Không tìm thấy/);
+  console.log('Self-check hoàn tất: quét, metadata, huỷ, phân loại, bảo vệ dữ liệu, Thùng rác giả lập, tiến trình giả lập và HTTP local.');
 } finally {
   if (application) {
     await application.cleaner.cancelScan();
