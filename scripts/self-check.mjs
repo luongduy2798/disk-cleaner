@@ -56,6 +56,13 @@ try {
   assert.equal(classify(path.join(home, 'Library/Developer/CoreSimulator/Devices'), home).risk, 'high');
   assert.equal(classify(path.join(home, '.rustup/toolchains'), home).risk, 'high');
   assert.equal(classify(path.join(home, 'Downloads/only-copy.zip'), home).risk, 'high');
+  assert.equal(classify(path.join(home, 'Downloads/notes.txt'), home).risk, 'medium', 'File tải về được nhận diện, không còn chưa xác định.');
+  assert.equal(classify(path.join(home, 'Movies/clip.mp4'), home).risk, 'high');
+  assert.equal(classify(path.join(home, 'somewhere/holiday.MOV'), home).category, 'personal', 'Nhận diện video theo đuôi ở mọi nơi.');
+  assert.equal(classify(path.join(home, 'Library/Application Support/Example/icon.png'), home).category, 'application', 'Ảnh trong dữ liệu ứng dụng không bị coi là ảnh cá nhân.');
+  assert.equal(classify(path.join(home, '.someTool/config'), home).risk, 'high');
+  assert.equal(classify('/Applications/Example.app', home).risk, 'medium');
+  assert.equal(classify('/Applications/Example.app/Contents/MacOS/Example', home).risk, 'high');
   assert.equal(classify(path.join(home, 'Library/Application Support/Code/Cache'), home).candidate, true);
   assert.equal(classify(path.join(home, 'Library/Application Support/Code/User/History'), home).candidate, false, 'Lịch sử chỉnh sửa không phải cache.');
   assert.equal(classify(path.join(home, 'Library/Application Support/Code'), home).risk, 'high');
@@ -167,6 +174,11 @@ try {
   const systemGuard = new DiskCleaner(options);
   systemGuard.roots.add(systemGuard.upsert('/', await fs.lstat(home)).id);
   assert.match(systemGuard.protection({ path: '/System/test', kind: 'directory' }), /hệ thống/);
+  assert.equal(systemGuard.protection({ path: '/Applications/Example.app', kind: 'directory' }), null, 'Gỡ được ứng dụng trong /Applications.');
+  assert.ok(systemGuard.protection({ path: '/Applications/Example.app/Contents', kind: 'directory' }), 'Không xoá lẻ bên trong gói ứng dụng.');
+  assert.ok(systemGuard.protection({ path: '/Applications/Utilities', kind: 'directory' }));
+  assert.ok(systemGuard.protection({ path: '/Applications/Example.app', kind: 'file' }));
+  assert.ok(systemGuard.protection({ path: '/Applications', kind: 'directory' }));
 
   const disposable = path.join(home, 'disposable');
   await fs.mkdir(disposable);

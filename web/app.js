@@ -3,9 +3,10 @@ const titles = {
   overview: ['Một góc nhìn rõ ràng hơn.', 'Biết dung lượng nằm ở đâu. Hiểu tác động trước khi dọn.'],
   suggestions: ['Dọn có hiểu biết.', 'Các vị trí đã nhận diện. Gợi ý không có nghĩa là không có rủi ro.'],
   folders: ['Dung lượng nằm ở đâu?', 'Duyệt từng nhánh. Quét riêng thư mục cần đo, không phải đợi cả ổ đĩa.'],
-  files: ['Những file chiếm chỗ.', 'Từ 100 MiB dung lượng cấp phát thực tế. Xem công dụng trước khi quyết định.'],
+  files: ['Những file chiếm chỗ.', 'Các file từ khoảng 100 MB trở lên. Xem công dụng trước khi quyết định.'],
 };
-const riskLabels = { low: 'Thấp', medium: 'Cân nhắc', high: 'Cao', unknown: 'Chưa xác định' };
+const riskLabels = { low: 'An toàn', medium: 'Nên xem lại', high: 'Quan trọng', unknown: 'Chưa rõ' };
+const riskReasons = { high: 'Có thể chứa dữ liệu quan trọng hoặc khó lấy lại.', unknown: 'Công cụ chưa nhận ra mục này; hãy chắc bạn biết nó là gì.' };
 const confidenceLabels = { high: 'Cao · dựa trên vị trí đã nhận diện', medium: 'Vừa · cần kiểm tra thêm', low: 'Thấp · chưa đủ bằng chứng' };
 const phaseLabels = { unmeasured: 'Chưa tính', queued: 'Chờ tính', measuring: 'Đang tính', partial: 'Chưa đầy đủ', stale: 'Cần đo lại', skipped: 'Bỏ qua' };
 let state;
@@ -45,7 +46,7 @@ function button(text, callback, className = 'text-button') {
   return node;
 }
 
-function bytes(value, decimal = false) {
+function bytes(value, decimal = true) {
   if (value === null || value === undefined) return 'Chưa tính';
   if (value === 0) return '0 B';
   const base = decimal ? 1000 : 1024;
@@ -99,8 +100,8 @@ function renderControls() {
   $('stop-scan').disabled = unavailable;
   $('stop-scan').hidden = !running;
   $('preview-trash').disabled = unavailable || running || selected.size === 0;
-  $('preview-trash').title = running ? 'Dừng quét hoặc đợi hoàn tất trước khi dọn.' : '';
-  $('confirm-trash').disabled = unavailable || running || !preview?.items?.length || (preview.requiresAcknowledgement && !$('acknowledge-risk').checked);
+  $('confirm-trash').disabled = unavailable || running || !preview?.items?.length;
+  $('selection-scanning').hidden = !running;
   $('cancel-trash').disabled = busy;
   $('trash-dialog').querySelector('.dialog-close').disabled = busy;
   document.querySelectorAll('[data-scan-item]').forEach((node) => { node.disabled = unavailable || running; });
@@ -352,7 +353,7 @@ function renderResults() {
     check.checked = selected.has(item.id);
     check.disabled = Boolean(item.protectedReason);
     check.setAttribute('aria-label', `Chọn ${item.name}`);
-    check.title = item.protectedReason || 'Chọn để xem trước khi dọn';
+    check.title = item.protectedReason ? `Không xoá được ở đây: ${item.protectedReason}` : 'Chọn để xem trước khi dọn';
     check.addEventListener('change', () => {
       if (check.checked) selected.set(item.id, item);
       else selected.delete(item.id);
@@ -373,8 +374,8 @@ function renderResults() {
     if (item.shared) sizeCell.append(element('small', 'Hard link · dùng chung'));
     const riskCell = element('td');
     riskCell.append(element('span', riskLabels[item.explanation.risk], `badge ${item.explanation.risk}`));
-    if (item.protectedReason) riskCell.append(element('small', 'Chỉ xem', 'risk-note'));
-    else if (item.explanation.risk === 'unknown') riskCell.append(element('small', 'Cần xác nhận khi xem trước', 'risk-note'));
+    if (item.protectedReason) riskCell.append(element('small', `Không xoá được ở đây: ${item.protectedReason}`, 'risk-note locked'));
+    else if (item.explanation.risk === 'unknown') riskCell.append(element('small', 'Xoá được, cần tick xác nhận', 'risk-note'));
     row.append(checkCell, nameCell, sizeCell, riskCell);
     return row;
   }));
@@ -395,10 +396,11 @@ async function showDetail(id, focus = true) {
     if (request !== detailRequest) return;
     const panel = $('detail-panel');
     const explanation = item.explanation;
-    panel.replaceChildren(element('span', 'CHI TIẾT MỤC', 'eyebrow'), element('h2', item.name), element('p', item.path, 'detail-path'), element('span', `Rủi ro: ${riskLabels[explanation.risk]}`, `badge ${explanation.risk}`));
+    panel.replaceChildren(element('span', 'CHI TIẾT MỤC', 'eyebrow'), element('h2', item.name), element('p', item.path, 'detail-path'), element('span', `Mức độ: ${riskLabels[explanation.risk]}`, `badge ${explanation.risk}`));
+    if (item.protectedReason) panel.append(element('p', `Không xoá được ở đây. ${item.protectedReason}`, 'detail-locked'));
     const info = element('dl');
     const fields = [
-      ['Ứng dụng liên quan', explanation.app || 'Chưa xác định'], ['Công dụng', explanation.purpose],
+      ['Ứng dụng liên quan', explanation.app || 'Không rõ'], ['Công dụng', explanation.purpose],
       ['Dung lượng trên đĩa', sizeText(item)],
       ['Dung lượng logic', sizeText(item, 'logicalBytes')], ['Bằng chứng', explanation.evidence], ['Độ chắc chắn', confidenceLabels[explanation.confidence]],
       ['Nếu xoá thì sao?', explanation.impact], ['Khả năng tạo lại', explanation.recovery], ['Thời điểm đo', timestamp(item.measuredAt)],
@@ -407,7 +409,7 @@ async function showDetail(id, focus = true) {
     panel.append(info);
     if (item.accessError) panel.append(element('p', item.accessError, 'detail-warning'));
     if (item.shared) panel.append(element('p', 'File có hard link. Dung lượng dùng chung chỉ được cộng một lần khi quét; xoá một đường dẫn có thể không thu hồi dung lượng.', 'detail-warning'));
-    panel.append(element('p', item.protectedReason || 'Dung lượng là ước tính. APFS clone, hard link, snapshot và Thùng rác có thể khiến số thực thu hồi khác số hiển thị.', 'detail-warning'));
+    panel.append(element('p', 'Dung lượng là ước tính; số thực tế giải phóng có thể khác một chút.', 'detail-warning'));
     const actions = element('div', null, 'detail-actions');
     actions.append(button('Mở vị trí trong Finder', () => action(() => api('/api/reveal', { id: item.id })), 'button'));
     if (item.kind === 'directory') {
@@ -500,11 +502,15 @@ async function previewTrash() {
   await action(async () => {
     preview = await api('/api/trash/preview', { ids: [...selected.keys()], versions: Object.fromEntries([...selected].map(([id, item]) => [id, item.version])) });
     $('acknowledge-risk').checked = false;
+    $('risk-acknowledgement').classList.remove('attention');
+    $('acknowledge-hint').hidden = true;
     $('risk-acknowledgement').hidden = !preview.requiresAcknowledgement;
     $('trash-dialog-error').hidden = true;
     $('trash-preview-list').replaceChildren(...preview.items.map((item) => {
       const row = element('article', null, 'preview-item');
-      row.append(element('strong', item.name), element('span', riskLabels[item.explanation.risk], `badge ${item.explanation.risk}`), element('p', item.path, 'preview-path'), element('p', item.explanation.impact), element('p', `Dung lượng trên đĩa: ${sizeText(item)} · ước tính`));
+      row.append(element('strong', item.name), element('span', riskLabels[item.explanation.risk], `badge ${item.explanation.risk}`), element('p', item.path, 'preview-path'));
+      if (riskReasons[item.explanation.risk]) row.append(element('p', `Cần xác nhận: ${riskReasons[item.explanation.risk]}`, 'preview-reason'));
+      row.append(element('p', item.explanation.impact), element('p', `Dung lượng: ${sizeText(item)} · ước tính`));
       return row;
     }));
     const messages = preview.errors.map((error) => `${selected.get(error.id)?.name || error.id}: ${error.message}`);
@@ -521,7 +527,9 @@ $('quick-scan').addEventListener('click', () => startScan('quick'));
 $('deep-scan').addEventListener('click', () => startScan('deep'));
 $('refresh-scan').addEventListener('click', () => startScan(state?.scan?.mode || 'quick'));
 $('scan-directory').addEventListener('click', () => startScan('deep', directoryId));
-$('stop-scan').addEventListener('click', () => action(async () => { await api('/api/scans/cancel', {}); renderState(await api('/api/state')); await refreshResults(); }));
+const stopScan = () => action(async () => { await api('/api/scans/cancel', {}); renderState(await api('/api/state')); await refreshResults(); });
+$('stop-scan').addEventListener('click', stopScan);
+$('stop-to-clean').addEventListener('click', stopScan);
 $('pick-folder').addEventListener('click', () => action(async () => {
   const { root } = await api('/api/pick-folder', {});
   if (!root) return;
@@ -546,10 +554,26 @@ $('select-page').addEventListener('change', (event) => {
 });
 $('clear-selection').addEventListener('click', () => { selected.clear(); renderSelection(); if (results) renderResults(); });
 $('preview-trash').addEventListener('click', previewTrash);
-$('acknowledge-risk').addEventListener('change', renderControls);
+$('acknowledge-risk').addEventListener('change', () => {
+  if ($('acknowledge-risk').checked) { $('acknowledge-hint').hidden = true; $('risk-acknowledgement').classList.remove('attention'); }
+  renderControls();
+});
 $('cancel-trash').addEventListener('click', () => $('trash-dialog').close());
 $('trash-dialog').addEventListener('cancel', (event) => { if (busy) event.preventDefault(); });
-$('confirm-trash').addEventListener('click', () => action(async () => {
+$('confirm-trash').addEventListener('click', () => {
+  if (preview?.requiresAcknowledgement && !$('acknowledge-risk').checked) {
+    const box = $('risk-acknowledgement');
+    box.classList.remove('attention');
+    void box.offsetWidth;
+    box.classList.add('attention');
+    $('acknowledge-hint').hidden = false;
+    box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    $('acknowledge-risk').focus();
+    return;
+  }
+  return confirmTrash();
+});
+const confirmTrash = () => action(async () => {
   try {
     const { results: outcomes } = await api('/api/trash', { confirmationId: preview.confirmationId, acknowledgeRisk: $('acknowledge-risk').checked });
     const successful = outcomes.filter((item) => item.ok);
@@ -577,7 +601,7 @@ $('confirm-trash').addEventListener('click', () => action(async () => {
     await refreshResults();
     renderTree(true);
   } catch (error) { $('trash-dialog-error').textContent = error.message; $('trash-dialog-error').hidden = false; }
-}));
+});
 $('trash-dialog').addEventListener('close', () => { $('trash-dialog-title').textContent = 'Chuyển vào Thùng rác?'; $('confirm-trash').hidden = false; $('cancel-trash').textContent = 'Giữ lại'; });
 for (const id of ['open-permissions', 'scan-permissions']) $(id).addEventListener('click', () => $('permissions-dialog').showModal());
 $('settings-button').addEventListener('click', () => action(() => api('/api/permissions', {})));

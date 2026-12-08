@@ -33,13 +33,13 @@ Kết quả và thời điểm đo chỉ nằm trong bộ nhớ tới khi backen
 ## Chuyển Thùng rác
 
 1. Dừng quét hoặc đợi hoàn tất; chọn tối đa 200 mục mỗi lần. Không chọn sẵn mục nào.
-2. Xem danh sách, đường dẫn và tác động. Mục chưa rõ hoặc rủi ro cao cần xác nhận bổ sung; mục cha/con được gộp để tránh thao tác trùng.
+2. Xem danh sách, đường dẫn và tác động. Mục chưa rõ hoặc quan trọng vẫn chuyển được, nhưng cần tick ô xác nhận ở chân hộp thoại (luôn hiển thị; bấm nút khi chưa tick sẽ được nhắc). Mục cha/con được gộp để tránh thao tác trùng. Đang quét thì thanh chọn có nút **Dừng quét để dọn ngay**.
 3. Xác nhận chuyển Thùng rác. Backend kiểm tra lại danh tính, phiên bản, đường dẫn thực và phạm vi; mục thay đổi phải được xem lại. Xác nhận có hiệu lực 2 phút và chỉ dùng một lần.
 4. Đọc kết quả thành công/thất bại từng mục. Khôi phục hoặc dọn Thùng rác bằng Finder.
 
 **Chuyển Thùng rác chưa giải phóng dung lượng.** Công cụ không xoá vĩnh viễn. Ưu tiên `/usr/bin/trash`; nếu macOS chưa có lệnh này, dùng Finder qua AppleScript. Không có fallback xoá trực tiếp. macOS có thể hỏi quyền điều khiển Finder.
 
-Vùng hệ thống, symlink, mục đặc biệt, Thùng rác, thư mục người dùng quan trọng và gốc được chọn được bảo vệ. Thao tác dùng ID do server cấp, xác nhận gắn với metadata lúc chọn; lệnh nhận argv, không ghép shell. Dữ liệu, đường dẫn và tên file không gửi tới dịch vụ bên ngoài. Server kiểm tra Host/Origin, cookie phiên HttpOnly/SameSite=Strict; không bật CORS. Tên file được hiển thị bằng text.
+Vùng hệ thống, symlink, mục đặc biệt, Thùng rác, thư mục người dùng quan trọng và gốc được chọn được bảo vệ; lý do hiện ngay trên dòng và trong chi tiết. Ngoại lệ: gói `.app` ở cấp đầu `/Applications` chọn được để gỡ ứng dụng (ứng dụng hệ thống được macOS khoá sẽ báo thất bại); nội dung bên trong gói vẫn được bảo vệ. Thao tác dùng ID do server cấp, xác nhận gắn với metadata lúc chọn; lệnh nhận argv, không ghép shell. Dữ liệu, đường dẫn và tên file không gửi tới dịch vụ bên ngoài. Server kiểm tra Host/Origin, cookie phiên HttpOnly/SameSite=Strict; không bật CORS. Tên file được hiển thị bằng text.
 
 ## Quyền truy cập
 
@@ -57,4 +57,4 @@ npm run self-check
 
 Bao phủ phạm vi chồng lặp, giới hạn I/O, hard link/sparse file, thiếu quyền, symlink, filesystem khác, quét cặp macOS/Data không trùng volume, tổng container APFS và phân nhóm, huỷ quét, tự khám phá và đo gợi ý, phân biệt cache với lịch sử chỉnh sửa, phân loại chưa rõ, tên file đặc biệt, lựa chọn đã cũ, dọn thất bại một phần và bảo vệ HTTP local.
 
-Theo chỉ dẫn hiện tại, **chưa chạy self-check, kiểm tra cú pháp, build, lint hoặc benchmark**. Chưa xác nhận mức tăng tốc bằng đo đạc.
+Chưa có benchmark; chưa xác nhận mức tăng tốc bằng đo đạc.

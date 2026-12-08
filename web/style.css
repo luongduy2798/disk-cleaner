@@ -222,6 +222,7 @@ input[type=checkbox] { accent-color: var(--green); width: 14px; height: 14px; cu
 .badge.high { color: #934533; background: #fbefea; border-color: #f2ddd4; }
 .badge.unknown { color: #65675e; background: #f0f1ec; border-color: #e5e7dd; }
 .risk-note { display: block; margin-top: 5px; color: #64745c; font-size: 9px; line-height: 1.4; }
+.risk-note.locked { color: #80572b; font-size: 10px; max-width: 220px; }
 .empty-state { text-align: center; padding: 55px 22px; color: #64745c; font-size: 12px; }
 .empty-state strong { display: block; color: #5e7054; font-size: 14px; margin-bottom: 10px; }
 .empty-state p { line-height: 1.8; max-width: 340px; margin: auto; }
@@ -237,6 +238,7 @@ input[type=checkbox] { accent-color: var(--green); width: 14px; height: 14px; cu
 .detail-panel dl { font-size: 10px; margin: 20px 0; }
 .detail-panel dt { font-size: 10px; font-weight: 600; color: #5b704d; margin-top: 15px; }
 .detail-panel dd { margin: 5px 0 0; font-size: 11px; line-height: 1.8; color: #495f3e; }
+.detail-panel .detail-locked { margin: 14px 0 4px; padding: 12px 14px; border-radius: 8px; background: #fcf2e7; border: 1px solid #edddc9; color: #80572b; font-size: 11px; line-height: 1.7; }
 .detail-panel .detail-warning { border-top: 1px solid #dbe3d1; margin-top: 17px; padding-top: 15px; font-size: 10px; color: #80572b; }
 .detail-actions { display: grid; gap: 8px; margin-top: 20px; }
 .detail-actions .button { font-size: 10px; }
@@ -246,6 +248,8 @@ input[type=checkbox] { accent-color: var(--green); width: 14px; height: 14px; cu
 .selection-bar > div { display: flex; align-items: center; gap: 12px; }
 .selection-bar strong { font-size: 12px; }
 .selection-bar span { font-size: 10px; color: #64745c; }
+.selection-bar .selection-scanning { color: #80572b; font-size: 11px; }
+.selection-scanning .text-button { font-size: 11px; font-weight: 600; text-decoration: underline; }
 #toast { position: fixed; z-index: 100; bottom: 90px; left: 50%; transform: translateX(-50%); border: 1px solid #c9d7be; background: #f9fcf5; color: #34552a; padding: 14px 20px; border-radius: 9px; box-shadow: 0 8px 35px #20301f15; font-size: 12px; line-height: 1.7; max-width: min(600px, 90vw); white-space: pre-line; overflow-wrap: anywhere; }
 dialog { width: min(640px, 94vw); max-height: 85vh; overflow: auto; border: 1px solid #dce4d5; border-radius: 16px; padding: 32px; color: #334c36; box-shadow: 0 25px 100px #0c211c25; }
 dialog::backdrop { background: #1d30255c; backdrop-filter: blur(3px); }
@@ -254,6 +258,12 @@ dialog > p { font-size: 12px; line-height: 1.9; }
 dialog form { margin: 0; }
 .dialog-close { position: absolute; top: 13px; right: 17px; border: 0; background: none; color: #607454; font-size: 23px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
+.dialog-footer { position: sticky; bottom: -32px; margin: 0 -32px -32px; padding: 14px 32px 32px; background: #fff; border-top: 1px solid #e6ece0; }
+.dialog-footer .dialog-actions { margin-top: 16px; }
+.dialog-footer #acknowledge-hint { margin-top: 8px; }
+.risk-acknowledgement.attention { border-color: #c9733b; box-shadow: 0 0 0 3px #f3c9a2; animation: attention .5s ease 2; }
+@keyframes attention { 50% { background: #f8dcc0; } }
+.preview-reason { color: #934533; font-weight: 550; }
 .preview-list { display: grid; gap: 10px; max-height: 300px; overflow: auto; margin: 22px 0; }
 .preview-list + .notice { white-space: pre-line; }
 .preview-item { border: 1px solid #e2e7dd; border-radius: 8px; padding: 13px; overflow-wrap: anywhere; }
